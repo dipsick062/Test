@@ -1,0 +1,747 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Interactive Map</title>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 15px;
+    background: #f5f7f6;
+    font-family: Arial, sans-serif;
+}
+
+h2 {
+    text-align: center;
+    color: #267c68;
+    margin-bottom: 15px;
+}
+
+/* ZOOM CONTROLS */
+
+.zoom-controls {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    margin: 15px auto;
+}
+
+.zoom-controls button {
+    background: #267c68;
+    color: white;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 6px;
+    font-size: 18px;
+    cursor: pointer;
+}
+
+.zoom-controls button:hover {
+    background: #155c49;
+}
+
+#zoomLevel {
+    font-size: 13px;
+    color: #555;
+    min-width: 45px;
+    text-align: center;
+}
+
+/* MAP VIEWPORT */
+
+.map-container {
+    position: relative;
+    width: 100%;
+    max-width: 1200px;
+    margin: auto;
+    overflow: hidden;
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 5px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+
+.map-container.dragging {
+    cursor: grabbing;
+}
+
+/* MAP IMAGE AND HOTSPOTS */
+
+.map-content {
+    position: relative;
+    width: 100%;
+    transform-origin: 0 0;
+    will-change: transform;
+}
+
+.map-content img {
+    display: block;
+    width: 100%;
+    height: auto;
+    pointer-events: none;
+}
+
+.hotspots {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.hotspot {
+    fill: rgba(0,0,0,0);
+    stroke: transparent;
+    stroke-width: 2;
+    cursor: pointer;
+    pointer-events: all;
+}
+
+.hotspot:hover,
+.hotspot.active {
+    fill: transparent;
+    stroke: transparent;
+}
+
+/* TOOLTIP */
+
+#tooltip {
+    position: fixed;
+    display: none;
+    z-index: 9999;
+    width: 260px;
+    padding: 15px;
+    background: white;
+    color: #333;
+    border-radius: 9px;
+    border-top: 4px solid #269879;
+    box-shadow: 0 4px 20px rgba(0,0,0,.25);
+    line-height: 1.5;
+    pointer-events: none;
+}
+
+#tooltip.visible {
+    display: block;
+}
+
+#tooltip h3 {
+    color: #267c68;
+    margin: 0 0 8px;
+    font-size: 16px;
+}
+
+#tooltip p {
+    margin: 0;
+    font-size: 13px;
+}
+
+.instructions {
+    text-align: center;
+    color: #777;
+    font-size: 13px;
+    margin-top: 15px;
+}
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+
+    body {
+        padding: 8px;
+    }
+
+    .zoom-controls button {
+        padding: 9px 15px;
+        font-size: 16px;
+    }
+
+    #tooltip {
+        width: 230px;
+    }
+
+}
+
+</style>
+</head>
+
+<body>
+
+<h2>MAISON CHANCE CENTER</h2>
+
+<!-- ZOOM BUTTONS -->
+
+<div class="zoom-controls">
+
+    <button onclick="zoomMap(1.25)">+</button>
+
+    <button onclick="zoomMap(0.8)">−</button>
+
+    <button onclick="resetZoom()">Reset</button>
+
+    <span id="zoomLevel">100%</span>
+
+</div>
+
+<!-- MAP -->
+
+<div class="map-container" id="map">
+
+    <div class="map-content" id="mapContent">
+
+        <img src="Lam Dong Map.jpg"
+             alt="Maison Chance Center map">
+
+        <svg class="hotspots"
+             viewBox="0 0 1024 737"
+             preserveAspectRatio="none"
+             id="hotspots">
+
+            <g id="points"></g>
+
+        </svg>
+
+    </div>
+
+</div>
+
+<p class="instructions">
+    Hover over the numbered locations to see their descriptions.
+    Use + and − to zoom, or drag the map to explore.
+</p>
+
+<!-- TOOLTIP -->
+
+<div id="tooltip">
+
+    <h3 id="tip-title"></h3>
+
+    <p id="tip-description"></p>
+
+</div>
+
+
+<script>
+
+// ==========================================
+// LOCATION DATA
+// ==========================================
+
+const locations = [
+
+[1,396,506,"Gate","Main entrance and gate."],
+[1,929,461,"Gate","Main entrance and gate."],
+[2,375,500,"Security Office","Security and visitor control."],
+[3,337,397,"Parking","Parking area."],
+[4,361,443,"Offices","Administrative offices."],
+[5,474,502,"Shop and Cafeteria","Product exhibition, shop and cafeteria."],
+[6,515,401,"Physical Therapy and Infirmary","Physical therapy and medical care."],
+[7,532,472,"Place for Horse Therapy","Area dedicated to horse-assisted therapy."],
+[8,350,332,"Teacher Room","Room for teachers."],
+[9,371,375,"Primary Classrooms","Five primary classrooms."],
+[10,322,356,"Special Needs Classes","Three special needs classrooms."],
+[11,443,354,"Multipurpose Room","Multipurpose room."],
+[12,412,315,"Training Workshop","Vocational training workshop."],
+[13,630,415,"Canteen and Kitchen","Dining hall and kitchen."],
+[14,428,297,"Guest House","Guest accommodation."],
+[14,403,262,"Guest House","Guest accommodation."],
+[15,461,253,"Long House","Long house building."],
+[16,532,362,"Beneficiary's House","Residential accommodation for beneficiaries."],
+[16,588,373,"Beneficiary's House","Residential accommodation for beneficiaries."],
+[16,686,351,"Beneficiary's House","Residential accommodation for beneficiaries."],
+[16,641,328,"Beneficiary's House","Residential accommodation for beneficiaries."],
+[16,678,307,"Beneficiary's House","Residential accommodation for beneficiaries."],
+[16,638,289,"Beneficiary's House","Residential accommodation for beneficiaries."],
+[16,599,270,"Beneficiary's House","Residential accommodation for beneficiaries."],
+[17,219,340,"Dressing Room","Changing and dressing room."],
+[18,267,353,"Swimming Pool","Swimming pool."],
+[19,579,419,"Water Tower","Water tower and underground water reserve."],
+[20,359,258,"Music Room","Music room."],
+[21,531,329,"Heart Pond","Central heart-shaped pond."],
+[22,322,296,"Regulated Pond","Regulated pond."],
+[23,542,301,"Octagonal Arbor","Octagonal garden arbor."],
+[24,614,265,"Warehouse Farming","Agricultural storage warehouse."],
+[25,544,434,"Medicinal Garden","Medicinal plant garden."],
+[26,249,323,"Vegetables Garden","Vegetable garden."],
+[26,401,293,"Vegetables Garden","Vegetable garden."],
+[26,479,280,"Vegetables Garden","Vegetable garden."],
+[27,532,246,"Grass Planting Zone","Grass planting area."],
+[27,580,238,"Grass Planting Zone","Grass planting area."],
+[28,742,362,"Gardening Therapy Area","Gardening therapy area."],
+[29,422,219,"Stable","Horse stable."],
+[30,502,209,"Dog House","Dog housing area."],
+[31,530,213,"Goat House","Goat housing area."],
+[32,459,203,"Hen Coop","Chicken coop."],
+[33,296,319,"Agricultural Processing and Computer Room","Agricultural product processing and computer room."],
+[34,831,411,"Nursery","Nursery building."]
+
+];
+
+
+// ==========================================
+// ELEMENTS
+// ==========================================
+
+const svg = document.getElementById("hotspots");
+const points = document.getElementById("points");
+
+const tooltip = document.getElementById("tooltip");
+const title = document.getElementById("tip-title");
+const description = document.getElementById("tip-description");
+
+const mapContainer = document.getElementById("map");
+const mapContent = document.getElementById("mapContent");
+const zoomLevel = document.getElementById("zoomLevel");
+
+let active = null;
+
+
+// ==========================================
+// TOOLTIP FUNCTIONS
+// ==========================================
+
+function showTip(item, circle, x, y) {
+
+
+    title.textContent =
+        item[0].toString().padStart(2,"0")
+        + " - " + item[3];
+
+    description.textContent = item[4];
+
+    tooltip.style.display = "block";
+
+    tooltip.classList.add("visible");
+
+    const width = tooltip.offsetWidth;
+    const height = tooltip.offsetHeight;
+
+    let left = x + 15;
+    let top = y + 15;
+
+    if (left + width > window.innerWidth - 10) {
+        left = x - width - 15;
+    }
+
+    if (top + height > window.innerHeight - 10) {
+        top = y - height - 15;
+    }
+
+    tooltip.style.left = Math.max(10,left) + "px";
+    tooltip.style.top = Math.max(10,top) + "px";
+
+}
+
+
+function hideTip() {
+    tooltip.classList.remove("visible");
+    tooltip.style.display = "none";
+    active = null;
+}
+
+
+// ==========================================
+// CREATE SVG HOTSPOTS
+// ==========================================
+
+locations.forEach(item => {
+
+    const circle = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "circle"
+    );
+
+    circle.setAttribute("cx", item[1]);
+    circle.setAttribute("cy", item[2]);
+    circle.setAttribute("r", "12");
+
+    circle.setAttribute("class", "hotspot");
+
+    circle.setAttribute("tabindex", "0");
+
+    circle.setAttribute("aria-label", item[3]);
+
+    circle.addEventListener("mouseenter", e => {
+
+        showTip(item, circle, e.clientX, e.clientY);
+
+    });
+
+    circle.addEventListener("mousemove", e => {
+
+        if (active === circle) {
+            showTip(item, circle, e.clientX, e.clientY);
+        }
+
+    });
+
+    circle.addEventListener("mouseleave", hideTip);
+
+    circle.addEventListener("focus", () => {
+
+        const rect = circle.getBoundingClientRect();
+
+        showTip(item, circle, rect.right, rect.bottom);
+
+    });
+
+    circle.addEventListener("blur", hideTip);
+
+    circle.addEventListener("click", e => {
+
+        e.stopPropagation();
+
+        if (active === circle) {
+
+            hideTip();
+
+        } else {
+
+            const rect = circle.getBoundingClientRect();
+
+            showTip(item, circle, rect.right, rect.bottom);
+
+        }
+
+    });
+
+    points.appendChild(circle);
+
+});
+
+
+// ==========================================
+// ZOOM AND PAN
+// ==========================================
+
+let scale = 1;
+
+const MIN_SCALE = 1;
+const MAX_SCALE = 5;
+
+let translateX = 0;
+let translateY = 0;
+
+let isDragging = false;
+
+let startX = 0;
+let startY = 0;
+
+
+// Update map transformation
+
+function updateMap() {
+
+    mapContent.style.transform =
+        `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+
+    zoomLevel.textContent =
+        Math.round(scale * 100) + "%";
+
+}
+
+
+// Keep the map within the viewport
+
+function limitPan() {
+
+    const viewportWidth = mapContainer.clientWidth;
+    const viewportHeight = mapContainer.clientHeight;
+
+    const mapWidth = mapContent.offsetWidth * scale;
+    const mapHeight = mapContent.offsetHeight * scale;
+
+    const minX = Math.min(0, viewportWidth - mapWidth);
+    const minY = Math.min(0, viewportHeight - mapHeight);
+
+    translateX = Math.max(minX, Math.min(0, translateX));
+    translateY = Math.max(minY, Math.min(0, translateY));
+
+}
+
+
+// Zoom around a given point
+
+function zoomAt(newScale, x, y) {
+
+    newScale = Math.max(
+        MIN_SCALE,
+        Math.min(MAX_SCALE, newScale)
+    );
+
+    const ratio = newScale / scale;
+
+    translateX = x - (x - translateX) * ratio;
+
+    translateY = y - (y - translateY) * ratio;
+
+    scale = newScale;
+
+    if (scale === 1) {
+
+        translateX = 0;
+        translateY = 0;
+
+    }
+
+    limitPan();
+
+    updateMap();
+
+}
+
+
+// Zoom buttons
+
+function zoomMap(factor) {
+
+    const rect = mapContainer.getBoundingClientRect();
+
+    const centerX = rect.width / 2;
+    const centerY = rect.height / 2;
+
+    zoomAt(scale * factor, centerX, centerY);
+
+    hideTip();
+
+}
+
+
+// Reset zoom
+
+function resetZoom() {
+
+    scale = 1;
+
+    translateX = 0;
+    translateY = 0;
+
+    updateMap();
+
+    hideTip();
+
+}
+
+
+// ==========================================
+// MOUSE WHEEL ZOOM
+// ==========================================
+
+mapContainer.addEventListener("wheel", e => {
+
+    e.preventDefault();
+
+    const rect = mapContainer.getBoundingClientRect();
+
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+
+    zoomAt(scale * factor, x, y);
+
+}, { passive: false });
+
+
+// ==========================================
+// MOUSE DRAG
+// ==========================================
+
+mapContainer.addEventListener("mousedown", e => {
+
+    if (e.target.closest(".hotspot")) return;
+
+    if (scale <= 1) return;
+
+    isDragging = true;
+
+    startX = e.clientX - translateX;
+    startY = e.clientY - translateY;
+
+    mapContainer.classList.add("dragging");
+
+});
+
+document.addEventListener("mousemove", e => {
+
+    if (!isDragging) return;
+
+    translateX = e.clientX - startX;
+    translateY = e.clientY - startY;
+
+    limitPan();
+
+    updateMap();
+
+});
+
+document.addEventListener("mouseup", () => {
+
+    isDragging = false;
+
+    mapContainer.classList.remove("dragging");
+
+});
+
+
+// ==========================================
+// TOUCHSCREEN SUPPORT
+// ==========================================
+
+let activePointers = new Map();
+
+let initialPinchDistance = 0;
+let initialPinchScale = 1;
+
+let pinchCenterX = 0;
+let pinchCenterY = 0;
+
+
+function getDistance(a, b) {
+
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+
+    return Math.hypot(dx, dy);
+
+}
+
+
+mapContainer.addEventListener("pointerdown", e => {
+
+    activePointers.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY
+    });
+
+    if (activePointers.size === 1) {
+
+        if (scale > 1) {
+
+            isDragging = true;
+
+            startX = e.clientX - translateX;
+            startY = e.clientY - translateY;
+
+        }
+
+    }
+
+    if (activePointers.size === 2) {
+
+        const pts = [...activePointers.values()];
+
+        initialPinchDistance = getDistance(pts[0], pts[1]);
+
+        initialPinchScale = scale;
+
+        const rect = mapContainer.getBoundingClientRect();
+
+        pinchCenterX =
+            (pts[0].x + pts[1].x) / 2 - rect.left;
+
+        pinchCenterY =
+            (pts[0].y + pts[1].y) / 2 - rect.top;
+
+        isDragging = false;
+
+    }
+
+});
+
+mapContainer.addEventListener("pointermove", e => {
+
+    if (!activePointers.has(e.pointerId)) return;
+
+    activePointers.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY
+    });
+
+    if (activePointers.size === 2) {
+
+        const pts = [...activePointers.values()];
+
+        const distance = getDistance(pts[0], pts[1]);
+
+        if (initialPinchDistance > 0) {
+
+            const newScale =
+                initialPinchScale *
+                distance / initialPinchDistance;
+
+            zoomAt(
+                newScale,
+                pinchCenterX,
+                pinchCenterY
+            );
+
+        }
+
+    } else if (activePointers.size === 1 && isDragging) {
+
+        translateX = e.clientX - startX;
+        translateY = e.clientY - startY;
+
+        limitPan();
+
+        updateMap();
+
+    }
+
+});
+
+function endPointer(e) {
+
+    activePointers.delete(e.pointerId);
+
+    if (activePointers.size < 2) {
+        initialPinchDistance = 0;
+    }
+
+    if (activePointers.size === 0) {
+        isDragging = false;
+    }
+
+}
+
+mapContainer.addEventListener("pointerup", endPointer);
+
+mapContainer.addEventListener("pointercancel", endPointer);
+
+
+// ==========================================
+// CLOSE TOOLTIP WHEN CLICKING OUTSIDE
+// ==========================================
+
+document.addEventListener("click", e => {
+
+    if (!e.target.closest(".hotspot")) {
+        hideTip();
+    }
+
+});
+
+
+// ==========================================
+// INITIALIZE
+// ==========================================
+
+updateMap();
+
+</script>
+
+</body>
+</html>
